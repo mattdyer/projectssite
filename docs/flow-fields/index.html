@@ -209,16 +209,15 @@
 const SimplexNoise = (() => {
   const F2 = 0.5 * (Math.sqrt(3) - 1);
   const G2 = (3 - Math.sqrt(3)) / 6;
-  const grad3 = [[1,1],[−1,1],[1,−1],[−1,−1],[1,0],[−1,0],[0,1],[0,−1]].length ?
-    [[1,1],[-1,1],[1,-1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]] : [];
+  const grad3 = [[1,1],[-1,1],[1,-1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]];
   class SN {
     constructor(seed) {
       this.p = new Uint8Array(512);
       const perm = new Uint8Array(256);
       for (let i = 0; i < 256; i++) perm[i] = i;
-      let s = seed || Math.random() * 65536;
+      let s = Math.floor(seed) || Math.floor(Math.random() * 65536);
       for (let i = 255; i > 0; i--) {
-        s = (s * 16807 + 0) % 2147483647;
+        s = (s * 16807) % 2147483647;
         const j = s % (i + 1);
         [perm[i], perm[j]] = [perm[j], perm[i]];
       }
@@ -295,6 +294,8 @@ let W, H;
 function resize() {
   W = canvas.width = window.innerWidth;
   H = canvas.height = window.innerHeight;
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
 }
 resize();
 window.addEventListener('resize', resize);
@@ -421,7 +422,7 @@ function animate() {
     if (mouseDown) {
       const dx = p.x - mouseX, dy = p.y - mouseY;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < turbulenceRadius) {
+      if (dist < turbulenceRadius && dist > 0) {
         const force = (1 - dist / turbulenceRadius) * 3;
         p.x += dx / dist * force;
         p.y += dy / dist * force;
