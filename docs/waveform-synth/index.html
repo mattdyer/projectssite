@@ -175,6 +175,7 @@ const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 let audioCtx = null;
 let analyser = null;
+let source = null;
 let animId = null;
 let isPlaying = false;
 let drawPoints = [];
@@ -216,7 +217,7 @@ canvas.addEventListener('touchend', e => { e.preventDefault(); isDrawing = false
 
 function normalizeY(y) {
   const rect = canvas.getBoundingClientRect();
-  return 1 - (y / rect.height);
+  return 1 - 2 * (y / rect.height);
 }
 
 function drawWaveform() {
@@ -299,8 +300,8 @@ function smoothPath(points, w) {
       for (let s = 0; s <= samplesPerSegment; s++) {
         const t = s / samplesPerSegment;
         const t2 = t * t, t3 = t2 * t;
-        const x = (p1.x * (2*t2 - t3 + 1) + p0.x * (-2*t2 + t3 + t) + p2.x * (t3 - t2) + p3.x * (-2*t3 + 3*t2)) / 2;
-        const y = (p1.y * (2*t2 - t3 + 1) + p0.y * (-2*t2 + t3 + t) + p2.y * (t3 - t2) + p3.y * (-2*t3 + 3*t2)) / 2;
+        const x = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+        const y = 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
         result.push({x, y});
       }
     }
@@ -323,7 +324,7 @@ function sampleWaveform(numSamples) {
     const x = (i / numSamples) * w;
     // Find position in smooth array
     let idx = Math.floor((i / numSamples) * (smooth.length - 1));
-    samples[i] = smooth[idx].y;
+    samples[i] = 1 - 2 * (smooth[idx].y / h);
   }
   return samples;
 }
@@ -332,11 +333,11 @@ function playWaveform() {
   initAudio();
   stopWaveform();
 
-  const samples = sampleWaveform(4096);
+  const samples = sampleWaveform(Math.round(audioCtx.sampleRate / freq));
   const buffer = audioCtx.createBuffer(1, samples.length, audioCtx.sampleRate);
   buffer.getChannelData(0).set(samples);
 
-  const source = audioCtx.createBufferSource();
+  source = audioCtx.createBufferSource();
   source.buffer = buffer;
   source.loop = true;
 
@@ -357,9 +358,7 @@ function playWaveform() {
 
 function stopWaveform() {
   if (animId) { cancelAnimationFrame(animId); animId = null; }
-  if (audioCtx && audioCtx.state !== 'closed') {
-    audioCtx.close().then(() => { audioCtx = null; }).catch(() => {});
-  }
+  if (source) { try { source.stop(); } catch (e) {} source = null; }
   isPlaying = false;
   drawWaveform();
 }
@@ -446,45 +445,32 @@ function loadPreset(type) {
   const mid = h / 2;
   drawPoints = [];
 
+  const push = (x, val) => {
+    drawPoints.push({ x, y: (0.5 - val / 2) * h, val });
+  };
+
   if (type === 'sine') {
     for (let i = 0; i <= 64; i++) {
-      drawPoints.push({
-        x: (i / 64) * w,
-        val: Math.sin((i / 64) * Math.PI * 2)
-      });
+      push((i / 64) * w, Math.sin((i / 64) * Math.PI * 2));
     }
   } else if (type === 'square') {
     for (let i = 0; i <= 64; i++) {
-      drawPoints.push({
-        x: (i / 64) * w,
-        val: (i / 64) < 0.5 ? 0.7 : -0.7
-      });
+      push((i / 64) * w, (i / 64) < 0.5 ? 0.7 : -0.7);
     }
   } else if (type === 'sawtooth') {
     for (let i = 0; i <= 64; i++) {
-      drawPoints.push({
-        x: (i / 64) * w,
-        val: 1 - (2 * i / 64)
-      });
+      push((i / 64) * w, 1 - (2 * i / 64));
     }
   } else if (type === 'triangle') {
     for (let i = 0; i <= 64; i++) {
-      drawPoints.push({
-        x: (i / 64) * w,
-        val: (i / 32) % 2 < 1 ? (i / 32) % 1 : 2 - (i / 32) % 1
-      });
+      push((i / 64) * w, 1 - Math.abs((i / 32) % 2 - 1) * 2);
     }
-    // Normalize to +/-1
-    drawPoints = drawPoints.map(p => ({...p, val: p.val * 0.7}));
   } else if (type === 'custom') {
     let val = (Math.random() - 0.5) * 1.6;
     for (let i = 0; i <= 64; i++) {
       val += (Math.random() - 0.5) * 0.3;
       val = Math.max(-1, Math.min(1, val));
-      drawPoints.push({
-        x: (i / 64) * w,
-        val: val
-      });
+      push((i / 64) * w, val);
     }
   }
 
