@@ -145,7 +145,7 @@ const wrap = document.getElementById('canvas-wrap');
 
 /* ---- sizing ---- */
 function resize() {
-  const s = Math.min(window.innerWidth - 24, 560, window.innerHeight - 220);
+  const s = Math.max(160, Math.min(window.innerWidth - 24, 560, window.innerHeight - 220));
   canvas.width = s;
   canvas.height = s;
   wrap.style.width = s + 'px';
@@ -153,7 +153,6 @@ function resize() {
   redraw();
 }
 window.addEventListener('resize', resize);
-resize();
 
 /* ---- state ---- */
 const symmetrySlider = document.getElementById('symmetry');
@@ -171,6 +170,7 @@ let style = styleSel.value;
 symmetrySlider.addEventListener('input', () => {
   symmetry = parseInt(symmetrySlider.value);
   symVal.textContent = symmetry;
+  redraw();
 });
 brushSlider.addEventListener('input', () => {
   brushSize = parseInt(brushSlider.value);
@@ -245,8 +245,8 @@ function drawStroke(ctx2, stroke) {
         ctx2.globalAlpha = 1;
       }
       ctx2.beginPath();
-      ctx2.moveTo(cx2() + bx, cy2() + by);
-      ctx2.lineTo(cx2() + ax, cy2() + ay);
+      ctx2.moveTo(cx() + bx, cy() + by);
+      ctx2.lineTo(cx() + ax, cy() + ay);
       ctx2.stroke();
     }
   }
@@ -259,10 +259,10 @@ function drawStroke(ctx2, stroke) {
     if (pts.length > 1) {
       const a2 = pts[pts.length - 1];
       const ax2 = a2.dx * cos - a2.dy * sin;
-      const ay2 = a2.dx * sin + a2.dy * sin;
-      drawDot(ctx2, 0, 0, ax2, ay2, col, br, sty);
+      const ay2 = a2.dx * sin + a2.dy * cos;
+      drawDot(ctx2, cx(), cy(), ax2, ay2, col, br, sty);
     }
-    drawDot(ctx2, 0, 0, ax, ay, col, br, sty);
+    drawDot(ctx2, cx(), cy(), ax, ay, col, br, sty);
   }
 }
 
@@ -300,8 +300,11 @@ function getPos(e) {
   };
 }
 
+let lastTouchTime = 0;
+
 function startStroke(e) {
   e.preventDefault();
+  if (e.type === 'mousedown' && Date.now() - lastTouchTime < 500) return;
   const pos = getPos(e);
   currentStroke = { pts: [pos], color: color, brush: brushSize, style: style };
 }
@@ -310,6 +313,8 @@ function moveStroke(e) {
   e.preventDefault();
   if (!currentStroke) return;
   const pos = getPos(e);
+  const last = currentStroke.pts[currentStroke.pts.length - 1];
+  if (last && Math.hypot(pos.dx - last.dx, pos.dy - last.dy) < 3) return;
   currentStroke.pts.push(pos);
   redraw();
 }
@@ -327,20 +332,22 @@ canvas.addEventListener('mousemove', moveStroke);
 canvas.addEventListener('mouseup', endStroke);
 canvas.addEventListener('mouseleave', endStroke);
 
-canvas.addEventListener('touchstart', startStroke, { passive: false });
-canvas.addEventListener('touchmove', moveStroke, { passive: false });
+canvas.addEventListener('touchstart', (e) => { lastTouchTime = Date.now(); startStroke(e); }, { passive: false });
+canvas.addEventListener('touchmove', (e) => { lastTouchTime = Date.now(); moveStroke(e); }, { passive: false });
 canvas.addEventListener('touchend', endStroke, { passive: false });
 canvas.addEventListener('touchcancel', endStroke, { passive: false });
 
 document.getElementById('undo').addEventListener('click', () => {
+  currentStroke = null;
   if (strokes.length > 0) {
     strokes.pop();
-    redraw();
   }
+  redraw();
 });
 
 document.getElementById('clear').addEventListener('click', () => {
   strokes = [];
+  currentStroke = null;
   redraw();
 });
 
@@ -351,8 +358,7 @@ document.getElementById('save').addEventListener('click', () => {
   link.click();
 });
 
-/* initial draw */
-redraw();
+resize();
 </script>
 </body>
 </html>
