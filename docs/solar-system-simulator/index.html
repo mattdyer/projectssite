@@ -142,7 +142,7 @@
 <div id="controls">
   <button id="btn-slower" onclick="changeSpeed(-1)">⏪</button>
   <label>Speed: <span id="speed-label">1×</span></label>
-  <input type="range" id="speed-slider" min="0" max="5" step="0.1" value="1">
+  <input type="range" id="speed-slider" aria-label="Simulation speed" min="0.1" max="10" step="0.1" value="1">
   <button id="btn-faster" onclick="changeSpeed(1)">⏩</button>
   <button id="btn-pause" onclick="togglePause()">⏸ Pause</button>
   <button id="btn-orbits" class="active" onclick="toggleOrbits()">Orbits</button>
@@ -395,11 +395,11 @@ function drawPlanet(planet, index) {
   }
 
   // Planet body
-  const grd = ctx.createRadialGradient(sp.x - r * 0.3, sp.y - r * 0.3, 0, sp.x, sp.y, r);
-  grd.addColorStop(0, lightenColor(planet.color, 40));
-  grd.addColorStop(0.7, planet.color);
-  grd.addColorStop(1, darkenColor(planet.color, 40));
-  ctx.fillStyle = grd;
+  const bodyGrad = ctx.createRadialGradient(sp.x - r * 0.3, sp.y - r * 0.3, 0, sp.x, sp.y, r);
+  bodyGrad.addColorStop(0, lightenColor(planet.color, 40));
+  bodyGrad.addColorStop(0.7, planet.color);
+  bodyGrad.addColorStop(1, darkenColor(planet.color, 40));
+  ctx.fillStyle = bodyGrad;
   ctx.beginPath();
   ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -481,7 +481,7 @@ let selectedPlanet = null;
 function getPlanetAt(px, py) {
   for (let i = planets.length - 1; i >= 0; i--) {
     const p = planets[i];
-    if (!p._sx) continue;
+    if (p._sx === undefined) continue;
     const dx = px - p._sx, dy = py - p._sy;
     if (dx * dx + dy * dy <= p._sr * p._sr) return p;
   }
@@ -504,7 +504,7 @@ function showPanel(p) {
   const panel = document.getElementById('info-panel');
   document.getElementById('planet-name').textContent = p.name;
   document.getElementById('planet-desc').textContent = p.desc;
-  document.getElementById('planet-dist').textContent = 'Distance from Sun: ' + p.dist + ' AU';
+  document.getElementById('planet-dist').textContent = (p.dist !== undefined) ? ('Distance from Sun: ' + p.dist + ' AU') : 'The Sun is the star at the center of our solar system.';
   document.getElementById('planet-diam').textContent = 'Diameter: ' + p.diam;
   document.getElementById('planet-orbit').textContent = 'Orbital Period: ' + p.orbit;
   document.getElementById('planet-temp').textContent = 'Temperature: ' + p.temp;
@@ -590,8 +590,8 @@ canvas.addEventListener('wheel', e => {
   const worldY = (e.clientY - H / 2) / camZoom + camY;
 
   camZoom = newZoom;
-  camX = (e.clientX - W / 2) / camZoom - worldX;
-  camY = (e.clientY - H / 2) / camZoom - worldY;
+  camX = worldX - (e.clientX - W / 2) / camZoom;
+  camY = worldY - (e.clientY - H / 2) / camZoom;
 }, { passive: false });
 
 // Touch
@@ -631,6 +631,16 @@ canvas.addEventListener('touchmove', e => {
 }, { passive: false });
 
 canvas.addEventListener('touchend', e => {
+  if (e.touches.length === 1) {
+    // One finger remains after a pinch — re-anchor drag
+    const t = e.touches[0];
+    dragStartX = t.clientX;
+    dragStartY = t.clientY;
+    camStartX = camX;
+    camStartY = camY;
+    dragging = true;
+    return;
+  }
   if (e.touches.length === 0 && dragging) {
     const moved = Math.abs(dragStartX - (e.changedTouches[0]?.clientX || dragStartX)) +
                   Math.abs(dragStartY - (e.changedTouches[0]?.clientY || dragStartY));
@@ -692,7 +702,7 @@ function loop() {
     }
 
     // Selected planet highlight
-    if (selectedPlanet && selectedPlanet._sx) {
+    if (selectedPlanet && selectedPlanet._sx !== undefined) {
       ctx.strokeStyle = 'rgba(255, 255, 100, 0.5)';
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
