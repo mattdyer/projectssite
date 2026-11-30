@@ -195,7 +195,8 @@ function calcSize() {
   const maxH = Math.min(window.innerHeight - 260, 420);
   const sizeByW = Math.floor(maxW / COLS);
   const sizeByH = Math.floor(maxH / ROWS);
-  cellSize = Math.min(sizeByW, sizeByH, 64);
+  cellSize = Math.max(20, Math.min(sizeByW, sizeByH, 64));
+  leftPad = 0;
   boardPx = cellSize * COLS;
   topPad = cellSize;  // one row gap above board for column hover
   canvas.width = boardPx;
@@ -207,28 +208,33 @@ function calcSize() {
 // ── Column hover indicators ──
 let colHoverHovered = false;
 
+let colHoverListenersAdded = false;
+
 function buildColHover() {
   colHover.innerHTML = '';
   colHoverHovered = false;
 
-  // Track hover entering/leaving the column indicator area
-  colHover.addEventListener('pointerenter', () => { colHoverHovered = true; });
-  colHover.addEventListener('pointerleave', () => {
-    colHoverHovered = false;
-    hoverCol = -1;
-    colHover.querySelectorAll('.col-indicator').forEach(el => el.style.background = '');
-  });
-  colHover.addEventListener('pointermove', e => {
-    const rect = colHover.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const col = Math.floor(x / (rect.width / COLS));
-    if (col >= 0 && col < COLS && col !== hoverCol) {
-      hoverCol = col;
-      colHover.querySelectorAll('.col-indicator').forEach((el, i) => {
-        el.style.background = i === col ? 'rgba(255,255,255,0.15)' : '';
-      });
-    }
-  });
+  // Track hover entering/leaving the column indicator area (add listeners once)
+  if (!colHoverListenersAdded) {
+    colHoverListenersAdded = true;
+    colHover.addEventListener('pointerenter', () => { colHoverHovered = true; });
+    colHover.addEventListener('pointerleave', () => {
+      colHoverHovered = false;
+      hoverCol = -1;
+      colHover.querySelectorAll('.col-indicator').forEach(el => el.style.background = '');
+    });
+    colHover.addEventListener('pointermove', e => {
+      const rect = colHover.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const col = Math.floor(x / (rect.width / COLS));
+      if (col >= 0 && col < COLS && col !== hoverCol) {
+        hoverCol = col;
+        colHover.querySelectorAll('.col-indicator').forEach((el, i) => {
+          el.style.background = i === col ? 'rgba(255,255,255,0.15)' : '';
+        });
+      }
+    });
+  }
 
   for (let c = 0; c < COLS; c++) {
     const d = document.createElement('div');
@@ -268,11 +274,7 @@ function newRow() {
   setStatus('Your turn — drop a red piece!');
 }
 
-function newRowGame() {
-  newRow();
-}
-
-function getBottomEmpty(row, col) {
+function getBottomEmpty(col) {
   for (let r = ROWS - 1; r >= 0; r--) {
     if (grid[r][col] === EMPTY) return r;
   }
@@ -284,7 +286,7 @@ function canDrop(col) {
 }
 
 function placePiece(col, player) {
-  const row = getBottomEmpty(ROWS - 1, col);
+  const row = getBottomEmpty(col);
   if (row < 0) return false;
   grid[row][col] = player;
   moveHistory.push({ row, col, player });
@@ -293,17 +295,18 @@ function placePiece(col, player) {
   return true;
 }
 
-function checkWin(player) {
+function checkWin(player, g) {
+  const board = g || grid;
   const dirs = [[0,1],[1,0],[1,1],[1,-1]];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (grid[r][c] !== player) continue;
+      if (board[r][c] !== player) continue;
       for (const [dr, dc] of dirs) {
         const cells = [[r, c]];
         let ok = true;
         for (let i = 1; i < 4; i++) {
           const nr = r + dr * i, nc = c + dc * i;
-          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || grid[nr][nc] !== player) { ok = false; break; }
+          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || board[nr][nc] !== player) { ok = false; break; }
           cells.push([nr, nc]);
         }
         if (ok) return cells;
@@ -322,11 +325,9 @@ function setStatus(msg) {
 }
 
 // ── AI (Minimax with alpha-beta) ──
-function scoreCenter(col, player) {
-  let score = 0;
+function scoreCenter(col) {
   const centerCol = Math.floor(COLS / 2);
-  score += Math.max(0, 3 - Math.abs(col - centerCol));
-  return score;
+  return Math.max(0, 3 - Math.abs(col - centerCol));
 }
 
 function evaluateWindow(window, player) {
@@ -342,33 +343,34 @@ function evaluateWindow(window, player) {
   return score;
 }
 
-function scorePosition(player) {
+function scorePosition(player, g) {
+  const board = g || grid;
   let score = 0;
   // Center
-  score += scoreCenter(Math.floor(COLS / 2), player);
+  score += scoreCenter(Math.floor(COLS / 2));
   // Rows
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c <= COLS - 4; c++) {
-      const w = [grid[r][c], grid[r][c+1], grid[r][c+2], grid[r][c+3]];
+      const w = [board[r][c], board[r][c+1], board[r][c+2], board[r][c+3]];
       score += evaluateWindow(w, player);
     }
   }
   // Cols
   for (let c = 0; c < COLS; c++) {
     for (let r = 0; r <= ROWS - 4; r++) {
-      const w = [grid[r][c], grid[r+1][c], grid[r+2][c], grid[r+3][c]];
+      const w = [board[r][c], board[r+1][c], board[r+2][c], board[r+3][c]];
       score += evaluateWindow(w, player);
     }
   }
   // Diagonals
   for (let r = 0; r <= ROWS - 4; r++) {
     for (let c = 0; c <= COLS - 4; c++) {
-      const w = [grid[r][c], grid[r+1][c+1], grid[r+2][c+2], grid[r+3][c+3]];
+      const w = [board[r][c], board[r+1][c+1], board[r+2][c+2], board[r+3][c+3]];
       score += evaluateWindow(w, player);
     }
     for (let r = 0; r <= ROWS - 4; r++) {
       for (let c = 3; c < COLS; c++) {
-        const w = [grid[r][c], grid[r+1][c-1], grid[r+2][c-2], grid[r+3][c-3]];
+        const w = [board[r][c], board[r+1][c-1], board[r+2][c-2], board[r+3][c-3]];
         score += evaluateWindow(w, player);
       }
     }
@@ -386,39 +388,50 @@ function minimax(g, depth, alpha, beta, maximizing) {
   const valid = [];
   for (let c = 0; c < COLS; c++) if (g[0][c] === EMPTY) valid.push(c);
 
-  // Check terminal
-  for (let c = 0; c < COLS; c++) {
-    for (let r = ROWS - 1; r >= 0; r--) {
-      if (g[r][c] === EMPTY) {
-        g[r][c] = YELLOW;
-        if (checkWin(YELLOW)) { g[r][c] = EMPTY; return { score: 100000 + depth, col: c }; }
-        g[r][c] = EMPTY;
-        break;
+  // Terminal: current board already won?
+  if (checkWin(YELLOW, g)) return { score: 100000 + depth, col: -1 };
+  if (checkWin(RED, g)) return { score: -100000 - depth, col: -1 };
+
+  // Terminal: a winning move exists for the side to move?
+  if (maximizing) {
+    for (const c of valid) {
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (g[r][c] === EMPTY) {
+          g[r][c] = YELLOW;
+          const won = checkWin(YELLOW, g);
+          g[r][c] = EMPTY;
+          if (won) return { score: 100000 + depth, col: c };
+          break;
+        }
+      }
+    }
+  } else {
+    for (const c of valid) {
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (g[r][c] === EMPTY) {
+          g[r][c] = RED;
+          const won = checkWin(RED, g);
+          g[r][c] = EMPTY;
+          if (won) return { score: -100000 - depth, col: c };
+          break;
+        }
       }
     }
   }
-  for (let c = 0; c < COLS; c++) {
-    for (let r = ROWS - 1; r >= 0; r--) {
-      if (g[r][c] === EMPTY) {
-        g[r][c] = RED;
-        if (checkWin(RED)) { g[r][c] = EMPTY; return { score: -100000 - depth, col: c }; }
-        g[r][c] = EMPTY;
-        break;
-      }
-    }
-  }
+
   if (valid.length === 0 || depth === 0) {
-    return { score: scorePosition(YELLOW), col: valid[Math.floor(Math.random() * valid.length)] || 3 };
+    return { score: scorePosition(YELLOW, g), col: valid[Math.floor(Math.random() * valid.length)] || 3 };
   }
 
   if (maximizing) {
     let best = { score: -Infinity, col: -1 };
     for (const c of valid) {
+      let placed = -1;
       for (let r = ROWS - 1; r >= 0; r--) {
-        if (g[r][c] === EMPTY) { g[r][c] = YELLOW; break; }
+        if (g[r][c] === EMPTY) { g[r][c] = YELLOW; placed = r; break; }
       }
       const result = minimax(g, depth - 1, alpha, beta, false);
-      for (let r = 0; r < ROWS; r++) { if (g[r][c] === YELLOW) { g[r][c] = EMPTY; break; } }
+      if (placed >= 0) g[placed][c] = EMPTY;
       if (result.score > best.score) best = { score: result.score, col: c };
       alpha = Math.max(alpha, best.score);
       if (alpha >= beta) break;
@@ -427,11 +440,12 @@ function minimax(g, depth, alpha, beta, maximizing) {
   } else {
     let best = { score: Infinity, col: -1 };
     for (const c of valid) {
+      let placed = -1;
       for (let r = ROWS - 1; r >= 0; r--) {
-        if (g[r][c] === EMPTY) { g[r][c] = RED; break; }
+        if (g[r][c] === EMPTY) { g[r][c] = RED; placed = r; break; }
       }
       const result = minimax(g, depth - 1, alpha, beta, true);
-      for (let r = 0; r < ROWS; r++) { if (g[r][c] === RED) { g[r][c] = EMPTY; break; } }
+      if (placed >= 0) g[placed][c] = EMPTY;
       if (result.score < best.score) best = { score: result.score, col: c };
       beta = Math.min(beta, best.score);
       if (alpha >= beta) break;
@@ -446,6 +460,10 @@ function aiMove() {
   setTimeout(() => {
     if (!gameOver && canDrop(result.col)) {
       doDrop(result.col, YELLOW);
+      const win = checkWin(YELLOW);
+      if (win) { endGame(YELLOW, win); return; }
+      if (isDraw()) { endGame(null); return; }
+      setStatus('Your turn — drop a red piece!');
     }
   }, 300);
 }
@@ -495,14 +513,11 @@ function undoMove() {
     grid[last.row][last.col] = EMPTY;
     animating = animating.filter(a => !(a.col === last.col && a.player === last.player && a.targetRow === last.row));
   }
-  // Restore turn
+  winCells = [];
+  // Restore turn: the last remaining move determines whose turn it is
   if (mode === 'ai') {
-    // AI moved last if odd history, player last if even
-    if (moveHistory.length % 2 === 0 && moveHistory.length > 0) {
-      currentTurn = YELLOW;
-    } else {
-      currentTurn = RED;
-    }
+    // History alternates RED, YELLOW, RED, ... — even length means last move was YELLOW (AI)
+    currentTurn = (moveHistory.length % 2 === 0) ? RED : YELLOW;
   } else {
     currentTurn = currentTurn === RED ? YELLOW : RED;
   }
@@ -576,10 +591,11 @@ function draw() {
     ctx.restore();
   }
 
-  // Draw pieces (static)
+  // Draw pieces (static) — skip cells currently animating
+  const animatingCells = new Set(animating.map(a => a.targetRow + ',' + a.col));
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (grid[r][c] !== EMPTY) {
+      if (grid[r][c] !== EMPTY && !animatingCells.has(r + ',' + c)) {
         drawPiece(getCellPos(r, c), grid[r][c], 1);
       }
     }
