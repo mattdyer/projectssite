@@ -84,6 +84,7 @@ let isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || ('ontouc
 if (isMobile) mobileCtrl.style.display = 'flex';
 
 let W, H;
+let gameStarted = false;
 function resize() {
   const maxW = 480, maxH = 720;
   const ratio = maxW / maxH;
@@ -92,7 +93,15 @@ function resize() {
   canvas.width = W; canvas.height = H;
 }
 resize();
-window.addEventListener('resize', resize);
+window.addEventListener('resize', () => {
+  resize();
+  // Re-init the game so player/platforms/camera match the new dimensions
+  if (gameStarted && !gameOver) {
+    if (animId) { cancelAnimationFrame(animId); animId = null; }
+    init();
+    loop();
+  }
+});
 
 // --- Game Constants ---
 const GRAVITY = 0.45;
@@ -153,7 +162,8 @@ function genPlatform(y) {
   }
 
   const def = PLATFORM_TYPES[type];
-  return { type, x: Math.random() * (W - def.w), y, w: def.w, h: PLAT_H, broken: false, moveSpeed: def.moveSpeed || 0, moveDir: Math.random() < 0.5 ? 1 : -1 };
+  const maxX = Math.max(0, W - def.w);
+  return { type, x: Math.random() * maxX, y, w: def.w, h: PLAT_H, broken: false, moveSpeed: def.moveSpeed || 0, moveDir: Math.random() < 0.5 ? 1 : -1 };
 }
 
 // --- Particles ---
@@ -178,12 +188,13 @@ ctrlRight.addEventListener('touchend', e => { e.preventDefault(); keys.right = f
 
 // --- Buttons ---
 function startGame() {
+  gameStarted = true;
   if (idleAnimId) { cancelAnimationFrame(idleAnimId); idleAnimId = null; }
   overlay.classList.remove('active');
   startScreen.style.display = 'none';
   gameOverScreen.style.display = 'none';
   init();
-  if (animId) cancelAnimationFrame(animId);
+  if (animId) { cancelAnimationFrame(animId); animId = null; }
   loop();
 }
 document.getElementById('btn-start').addEventListener('click', startGame);
@@ -191,8 +202,13 @@ document.getElementById('btn-restart').addEventListener('click', startGame);
 
 function endGame() {
   gameOver = true;
+  if (animId) { cancelAnimationFrame(animId); animId = null; }
   if (score > highScore) { highScore = score; localStorage.setItem('doodlejump_best', highScore); }
+  // Restart the idle animation so the canvas keeps animating behind the overlay
+  if (idleAnimId) cancelAnimationFrame(idleAnimId);
+  idleAnimId = requestAnimationFrame(idleDraw);
   setTimeout(() => {
+    if (!gameOver) return; // game was restarted before the timeout fired
     overlay.classList.add('active');
     gameOverScreen.style.display = 'flex';
     startScreen.style.display = 'none';
@@ -267,7 +283,7 @@ function update() {
   hudScore.textContent = score;
 
   // Generate new platforms above
-  let highestPlat = Math.min(...platforms.map(p => p.y));
+  let highestPlat = platforms.length ? Math.min(...platforms.map(p => p.y)) : camera - H;
   while (highestPlat > camera - H) {
     const np = genPlatform(highestPlat - 70 - Math.random() * 40);
     platforms.push(np);
