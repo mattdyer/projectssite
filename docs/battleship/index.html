@@ -207,7 +207,7 @@ button:active { transform: scale(0.96); }
   </div>
 </div>
 <div id="controls">
-  <button class="btn-success" id="btn-rotate" title="Rotate placement direction">Rotate: ↕</button>
+  <button class="btn-success" id="btn-rotate" title="Rotate placement direction">Direction: Horizontal</button>
   <button class="btn-primary" id="btn-random" >Random</button>
   <button class="btn-secondary" id="btn-clear">Clear</button>
   <button class="btn-danger" id="btn-start" style="display:none">Start Battle!</button>
@@ -236,21 +236,19 @@ let playerBoard = [];
 let computerBoard = [];
 let phase = 'placement'; // placement, playing, over
 let playerTurn = true;
+let enemyShipsSunk = 0;
 let playerShipsSunk = 0;
-let computerShipsSunk = 0;
 let computerHits = []; // AI memory
-let computerMisses = [];
 let computerTargetMode = false;
 
 function init() {
   playerBoard = Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill(0)); // 0=empty, 1=ship
   computerBoard = Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill(0));
-  playerShips = SHIPS.map(s => ({ ...s, hits: 0, sunk: false }));
-  computerShips = SHIPS.map(s => ({ ...s, hits: 0, sunk: false, placed: false }));
+  playerShips = SHIPS.map(s => ({ ...s, hits: 0, sunk: false, placed: false, _cells: null }));
+  computerShips = SHIPS.map(s => ({ ...s, hits: 0, sunk: false, placed: false, _cells: null }));
+  enemyShipsSunk = 0;
   playerShipsSunk = 0;
-  computerShipsSunk = 0;
   computerHits = [];
-  computerMisses = [];
   computerTargetMode = false;
   phase = 'placement';
   playerTurn = true;
@@ -259,7 +257,7 @@ function init() {
   updateStatus('Place your ships: click to place. Drag to paint.');
   updateShipsInfo();
   document.getElementById('btn-start').style.display = 'none';
-  document.getElementById('btn-rotate').textContent = 'Rotate: ' + (horizontal ? '↕' : '↔');
+  document.getElementById('btn-rotate').textContent = 'Direction: ' + (horizontal ? 'Horizontal' : 'Vertical');
   document.getElementById('overlay').classList.remove('show');
 }
 
@@ -337,9 +335,12 @@ function canPlace(board, r, c, size, horiz) {
 
 function previewPlacement(r, c) {
   if (phase !== 'placement') return;
+  const idx = getNextShipIdx();
+  if (idx < 0) return;
   clearPreview();
-  const cells = getShipCells(r, c, getNextShipSize(), horizontal);
-  const valid = canPlace(playerBoard, r, c, getNextShipSize(), horizontal);
+  const size = SHIPS[idx].size;
+  const cells = getShipCells(r, c, size, horizontal);
+  const valid = canPlace(playerBoard, r, c, size, horizontal);
   cells.forEach(cell => {
     const el = getPlayerCell(cell.r, cell.c);
     if (el) el.classList.add(valid ? 'preview' : 'preview-invalid');
@@ -359,28 +360,20 @@ function getNextShipIdx() {
   return -1;
 }
 
-function getNextShipSize() {
-  const idx = getNextShipIdx();
-  return idx >= 0 ? SHIPS[idx].size : 0;
-}
-
 function placeShip(r, c, drag) {
   if (phase !== 'placement') return;
   const idx = getNextShipIdx();
   if (idx < 0) return;
   const size = SHIPS[idx].size;
+  if (!canPlace(playerBoard, r, c, size, horizontal)) return;
   const cells = getShipCells(r, c, size, horizontal);
-  if (!canPlace(playerBoard, r, c, size, horizontal)) {
-    if (!drag) return; // allow drag-through
-  }
-  if (canPlace(playerBoard, r, c, size, horizontal)) {
-    cells.forEach(cell => {
-      playerBoard[cell.r][cell.c] = 1;
-    });
-    playerShips[idx].placed = true;
-    renderPlayerBoard();
-    checkPlacementComplete();
-  }
+  cells.forEach(cell => {
+    playerBoard[cell.r][cell.c] = 1;
+  });
+  playerShips[idx].placed = true;
+  playerShips[idx]._cells = cells;
+  renderPlayerBoard();
+  checkPlacementComplete();
 }
 
 function renderPlayerBoard() {
@@ -391,12 +384,12 @@ function renderPlayerBoard() {
       if (playerBoard[r][c] === 1) el.classList.add('ship');
       // Mark sunk ships
       playerShips.forEach(ship => {
-        if (ship.sunk) {
-          for (let i = 0; i < ship._cells.length; i++) {
-            if (ship._cells[i] && ship._cells[i].r === r && ship._cells[i].c === c) {
+        if (ship.sunk && ship._cells) {
+          ship._cells.forEach(sc => {
+            if (sc.r === r && sc.c === c) {
               el.className = 'cell sunk';
             }
-          }
+          });
         }
       });
     }
@@ -422,7 +415,9 @@ function checkPlacementComplete() {
 function placeComputerShips() {
   computerShips.forEach(ship => {
     let placed = false;
-    while (!placed) {
+    let attempts = 0;
+    while (!placed && attempts < 500) {
+      attempts++;
       const horiz = Math.random() < 0.5;
       const r = Math.floor(Math.random() * BOARD_SIZE);
       const c = Math.floor(Math.random() * BOARD_SIZE);
@@ -441,11 +436,14 @@ function randomizePlayerShips() {
   // Reset
   playerBoard = Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill(0));
   playerShips.forEach(s => { s.placed = false; s.hits = 0; s.sunk = false; s._cells = null; });
+  enemyShipsSunk = 0;
   playerShipsSunk = 0;
 
   playerShips.forEach(ship => {
     let placed = false;
-    while (!placed) {
+    let attempts = 0;
+    while (!placed && attempts < 500) {
+      attempts++;
       const horiz = Math.random() < 0.5;
       const r = Math.floor(Math.random() * BOARD_SIZE);
       const c = Math.floor(Math.random() * BOARD_SIZE);
@@ -467,6 +465,7 @@ function randomizePlayerShips() {
 function clearPlayerShips() {
   playerBoard = Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill(0));
   playerShips.forEach(s => { s.placed = false; s.hits = 0; s.sunk = false; s._cells = null; });
+  enemyShipsSunk = 0;
   playerShipsSunk = 0;
   renderPlayerBoard();
   updateShipsInfo();
@@ -490,9 +489,7 @@ function fireAt(r, c) {
   const cell = getEnemyCell(r, c);
   if (!cell || (cell.classList.contains('hit') || cell.classList.contains('miss') || cell.classList.contains('sunk'))) return;
 
-  let result = 'miss';
   if (computerBoard[r][c] === 1) {
-    result = 'hit';
     // Find which ship was hit
     computerShips.forEach(ship => {
       if (!ship.sunk && ship._cells) {
@@ -501,13 +498,13 @@ function fireAt(r, c) {
             ship.hits++;
             if (ship.hits >= ship.size) {
               ship.sunk = true;
-              playerShipsSunk++;
+              enemyShipsSunk++;
               // Mark all cells of this ship as sunk on enemy board
               ship._cells.forEach(sc => {
                 const el = getEnemyCell(sc.r, sc.c);
                 if (el) { el.className = 'cell sunk'; }
               });
-              updateStatus(`You sunk the enemy's ${ship.name}! (${5 - playerShipsSunk} remaining)`);
+              updateStatus(`You sunk the enemy's ${ship.name}! (${5 - enemyShipsSunk} remaining)`);
               checkWinCondition();
             } else {
               updateStatus('Hit!');
@@ -532,15 +529,9 @@ function computerTurn() {
 
   let r, c;
 
-  // AI: target mode if we have hits
-  if (computerHits.length > 0 && !computerTargetMode) {
-    // Check if target mode ships still have cells to try
-    const remaining = computerHits.filter(hr => !computerMisses.some(cm => cm.r === hr.r && cm.c === hr.c) &&
-      !isComputerHit(hr.r, hr.c) && !isComputerMiss(hr.r, hr.c));
-    if (remaining.length === 0) {
-      computerTargetMode = false;
-      computerHits = [];
-    }
+  // AI: target mode when we have hits on the board
+  if (computerHits.length > 0) {
+    computerTargetMode = true;
   }
 
   if (computerTargetMode && computerHits.length > 0) {
@@ -576,7 +567,6 @@ function computerTurn() {
 
   // Mark
   if (playerBoard[r][c] === 1) {
-    isComputerHit(r, c, true);
     computerHits.push({ r, c });
 
     // Check if a ship sunk
@@ -588,7 +578,7 @@ function computerTurn() {
             ship.hits++;
             if (ship.hits >= ship.size) {
               ship.sunk = true;
-              computerShipsSunk++;
+              playerShipsSunk++;
               sunkShip = ship;
               // Remove these cells from target mode
               computerHits = computerHits.filter(h => !ship._cells.some(sc => sc.r === h.r && sc.c === h.c));
@@ -608,18 +598,17 @@ function computerTurn() {
         const el = getPlayerCell(sc.r, sc.c);
         if (el) el.className = 'cell sunk';
       });
-      updateStatus(`The enemy sunk your ${sunkShip.name}! (${5 - computerShipsSunk} remaining)`);
+      updateStatus(`The enemy sunk your ${sunkShip.name}! (${5 - playerShipsSunk} remaining)`);
     } else {
       updateStatus('Enemy hit your ship!');
     }
+    playerTurn = true;
     checkWinCondition();
   } else {
-    isComputerMiss(r, c, true);
     const cell = getPlayerCell(r, c);
     cell.className = 'cell miss';
     updateStatus('Enemy missed. Your turn!');
     playerTurn = true;
-    setTimeout(() => {}, 400); // brief delay
   }
   updateShipsInfo();
 }
@@ -638,7 +627,7 @@ function checkWinCondition() {
   if (playerShipsSunk >= 5) {
     phase = 'over';
     showOverlay('💥 Defeat!', 'The enemy sank all your ships.');
-  } else if (computerShipsSunk >= 5) {
+  } else if (enemyShipsSunk >= 5) {
     phase = 'over';
     showOverlay('🏆 Victory!', 'You sank all enemy ships!');
   }
@@ -668,7 +657,7 @@ function showOverlay(title, msg) {
 // Event listeners
 document.getElementById('btn-rotate').addEventListener('click', () => {
   horizontal = !horizontal;
-  document.getElementById('btn-rotate').textContent = 'Rotate: ' + (horizontal ? '↕' : '↔');
+  document.getElementById('btn-rotate').textContent = 'Direction: ' + (horizontal ? 'Horizontal' : 'Vertical');
 });
 document.getElementById('btn-random').addEventListener('click', randomizePlayerShips);
 document.getElementById('btn-clear').addEventListener('click', clearPlayerShips);
