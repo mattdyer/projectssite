@@ -412,6 +412,24 @@ function update() {
   if (ball.x - ball.r < 0) { ball.x = ball.r; ball.vx = Math.abs(ball.vx) * 0.7; playTone(300, 0.05); }
   if (ball.x + ball.r > W) { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx) * 0.7; playTone(300, 0.05); }
 
+  // Goalie collision — defender blocks/deflects the ball
+  const gdistBlock = Math.hypot(ball.x - goalie.x, ball.y - goalie.y);
+  if (gdistBlock < ball.r + goalie.r) {
+    const nx = (ball.x - goalie.x) / (gdistBlock || 1);
+    const ny = (ball.y - goalie.y) / (gdistBlock || 1);
+    ball.x = goalie.x + nx * (ball.r + goalie.r + 1);
+    ball.y = goalie.y + ny * (ball.r + goalie.r + 1);
+    const dot = ball.vx * nx + ball.vy * ny;
+    if (dot < 0) {
+      ball.vx -= 2 * dot * nx;
+      ball.vy -= 2 * dot * ny;
+      ball.vx *= 0.75; ball.vy *= 0.75;
+      saves++;
+      spawnParticles(ball.x, ball.y, 12, '#f87171');
+      playTone(180, 0.15, 0.12);
+    }
+  }
+
   // Goal check at the top edge
   const goalW = W * 0.35;
   const goalX = (W - goalW) / 2;
